@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>Bestätigungscode</h1>
+{{if .Error}}<p class="alert bad" role="alert">{{.Error}}</p>{{end}}
+<form class="panel" method="post" action="/login/2fa">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="f"><label for="code">6-stelliger Code aus der Authenticator-App</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required autofocus></div>
+  <button class="btn p" type="submit">Anmelden</button> <a href="/login">Zurück</a>
+</form>
+{{end}}

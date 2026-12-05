@@ -1,0 +1,36 @@
+{{define "layout"}}<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{.Title}} · WP-Plattform</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+{{if .User}}
+<a class="skip" href="#view">Zum Inhalt</a>
+<div class="app">
+<nav class="side" aria-label="Hauptnavigation">
+  <div class="brandrow">
+    <div class="brand">WP-Plattform</div>
+    <button type="button" class="btn menubtn" id="menubtn" aria-expanded="false" aria-controls="menu">Menü</button>
+  </div>
+  <div class="menu" id="menu">
+    {{range .Nav}}{{if .Separator}}<div class="sep"></div>{{end}}
+    <a href="{{.Path}}"{{if eq .Path $.Path}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+    <div class="user">Angemeldet: {{.User}}</div>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="linkbtn">Abmelden</button>
+    </form>
+  </div>
+</nav>
+<main id="view">{{template "content" .}}</main>
+</div>
+{{else}}
+<main class="auth">{{template "content" .}}</main>
+{{end}}
+</body>
+</html>
+{{end}}

@@ -1,0 +1,287 @@
+// Package web serves the panel UI. Every route requires a full session unless listed in public.
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"embed"
+	"errors"
+	"html/template"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+
+	"github.com/meckpomboy/wp-plattform/internal/auth"
+	"github.com/meckpomboy/wp-plattform/internal/config"
+)
+
+//go:embed templates/*.html
+var templateFS embed.FS
+
+//go:embed static
+var staticFS embed.FS
+
+const maxBody = 64 << 10 // upload routes will need their own, larger limit
+
+// NavItem is one entry of the main navigation.
+type NavItem struct {
+	Path, Title string
+	Separator   bool
+}
+
+var nav = []NavItem{
+	{Path: "/", Title: "Übersicht"},
+	{Path: "/sites", Title: "Sites"},
+	{Path: "/updates", Title: "Updates"},
+	{Path: "/jobs", Title: "Aufgaben"},
+	{Path: "/vorlagen", Title: "Vorlagen", Separator: true},
+	{Path: "/pakete", Title: "Paket-Bibliothek"},
+	{Path: "/ssl", Title: "SSL-Zertifikate"},
+	{Path: "/backups", Title: "Backups"},
+	{Path: "/sicherheit", Title: "Sicherheit"},
+	{Path: "/einstellungen", Title: "Einstellungen"},
+}
+
+type page struct {
+	Title, Path, User, CSRF, Error string
+	Nav                            []NavItem
+}
+
+type ctxKey struct{}
+
+// Server holds the handlers.
+type Server struct {
+	cfg   config.Config
+	auth  *auth.Service
+	pages map[string]*template.Template
+}
+
+// New parses the templates and returns the server.
+func New(cfg config.Config, a *auth.Service) (*Server, error) {
+	s := &Server{cfg: cfg, auth: a, pages: map[string]*template.Template{}}
+	for _, name := range []string{"login", "otp", "dashboard", "placeholder", "error"} {
+		t, err := template.ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
+		if err != nil {
+			return nil, err
+		}
+		s.pages[name] = t
+	}
+	return s, nil
+}
+
+// Handler returns the router wrapped in the security middleware.
+func (s *Server) Handler() http.Handler {
+	static, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic(err) // the embedded directory always exists
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", noListing(http.FileServerFS(static))))
+	mux.HandleFunc("GET /login", s.loginForm)
+	mux.HandleFunc("POST /login", s.login)
+	mux.HandleFunc("GET /login/2fa", s.otpForm)
+	mux.HandleFunc("POST /login/2fa", s.otp)
+	mux.HandleFunc("POST /logout", s.logout)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		s.render(w, r, http.StatusOK, "dashboard", page{Title: "Übersicht"})
+	})
+	for _, item := range nav[1:] {
+		mux.HandleFunc("GET "+item.Path, func(w http.ResponseWriter, r *http.Request) {
+			s.render(w, r, http.StatusOK, "placeholder", page{Title: item.Title})
+		})
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		s.render(w, r, http.StatusNotFound, "error", page{Title: "Seite nicht gefunden"})
+	})
+	return s.headers(s.protect(mux))
+}
+
+func noListing(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) headers(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		// not "no-referrer": that would turn the Origin header of form posts into "null"
+		h.Set("Referrer-Policy", "same-origin")
+		if !s.cfg.Dev {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if !strings.HasPrefix(r.URL.Path, "/static/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// protect is the single gate: Origin on every POST, session and CSRF token on every non-public route.
+func (s *Server) protect(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		safe := r.Method == http.MethodGet || r.Method == http.MethodHead
+		if !safe {
+			if r.Header.Get("Origin") != s.cfg.Origin {
+				http.Error(w, "Anfrage abgelehnt (Origin).", http.StatusForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+		}
+		path := r.URL.Path
+		if path == "/login" || (safe && strings.HasPrefix(path, "/static/")) {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		sess, err := s.session(r)
+		if errors.Is(err, auth.ErrNoSession) {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		otpStep := path == "/login/2fa"
+		if !sess.MFADone && !otpStep {
+			http.Redirect(w, r, "/login/2fa", http.StatusSeeOther)
+			return
+		}
+		if sess.MFADone && otpStep {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		if !safe && subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(sess.CSRF)) != 1 {
+			http.Error(w, "Anfrage abgelehnt (CSRF). Bitte die Seite neu laden.", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, sess)))
+	})
+}
+
+func (s *Server) cookieName() string {
+	if s.cfg.Dev {
+		return "wpp"
+	}
+	return "__Host-wpp"
+}
+
+func (s *Server) setCookie(w http.ResponseWriter, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName(), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: !s.cfg.Dev, SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func (s *Server) session(r *http.Request) (auth.Session, error) {
+	c, err := r.Cookie(s.cookieName())
+	if err != nil {
+		return auth.Session{}, auth.ErrNoSession
+	}
+	return s.auth.Session(r.Context(), c.Value)
+}
+
+// clientIP trusts only the last X-Forwarded-For entry, and only from the local reverse proxy.
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
+			parts := strings.Split(values[len(values)-1], ",")
+			if fwd := net.ParseIP(strings.TrimSpace(parts[len(parts)-1])); fwd != nil {
+				return fwd.String()
+			}
+		}
+	}
+	return host
+}
+
+func (s *Server) loginForm(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "login", page{Title: "Anmelden"})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	token, err := s.auth.Password(r.Context(), clientIP(r), r.PostFormValue("username"), r.PostFormValue("password"))
+	if err != nil {
+		s.loginError(w, r, "login", err)
+		return
+	}
+	s.setCookie(w, token, int(auth.SessionMaxAge.Seconds()))
+	http.Redirect(w, r, "/login/2fa", http.StatusSeeOther)
+}
+
+func (s *Server) otpForm(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "otp", page{Title: "Bestätigungscode"})
+}
+
+func (s *Server) otp(w http.ResponseWriter, r *http.Request) {
+	sess, _ := r.Context().Value(ctxKey{}).(auth.Session)
+	token, err := s.auth.SecondFactor(r.Context(), clientIP(r), sess, strings.TrimSpace(r.PostFormValue("code")))
+	if err != nil {
+		s.loginError(w, r, "otp", err)
+		return
+	}
+	s.setCookie(w, token, int(auth.SessionMaxAge.Seconds()))
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) loginError(w http.ResponseWriter, r *http.Request, name string, err error) {
+	p := page{Title: "Anmelden"}
+	status := http.StatusUnauthorized
+	switch {
+	case errors.Is(err, auth.ErrBlocked):
+		status = http.StatusTooManyRequests
+		p.Error = "Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen."
+	case errors.Is(err, auth.ErrInvalid):
+		p.Error = "Anmeldung fehlgeschlagen. Die Eingabe ist falsch."
+	default:
+		s.fail(w, r, err)
+		return
+	}
+	s.render(w, r, status, name, p)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	sess, _ := r.Context().Value(ctxKey{}).(auth.Session)
+	if err := s.auth.Logout(r.Context(), sess); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setCookie(w, "", -1)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+	log.Printf("%s %q: %v", r.Method, r.URL.Path, err)
+	s.render(w, r, http.StatusInternalServerError, "error", page{Title: "Etwas ist schiefgelaufen"})
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, p page) {
+	if sess, ok := r.Context().Value(ctxKey{}).(auth.Session); ok {
+		p.CSRF = sess.CSRF
+		if sess.MFADone {
+			p.User, p.Nav, p.Path = sess.Username, nav, r.URL.Path
+		}
+	}
+	var buf bytes.Buffer
+	if err := s.pages[name].ExecuteTemplate(&buf, "layout", p); err != nil {
+		log.Printf("render %s: %v", name, err)
+		http.Error(w, "Interner Fehler", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}

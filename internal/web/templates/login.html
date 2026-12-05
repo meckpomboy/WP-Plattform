@@ -1,0 +1,9 @@
+{{define "content"}}
+<h1>WP-Plattform</h1>
+{{if .Error}}<p class="alert bad" role="alert">{{.Error}}</p>{{end}}
+<form class="panel" method="post" action="/login">
+  <div class="f"><label for="username">Benutzername</label><input id="username" name="username" autocomplete="username" required autofocus></div>
+  <div class="f"><label for="password">Passwort</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+  <button class="btn p" type="submit">Weiter</button>
+</form>
+{{end}}

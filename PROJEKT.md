@@ -150,8 +150,8 @@ restic ──► Storage Box (nachts, vor Updates, vor Live-Schalten)
 
 ```
 users(id, username, pw_hash, totp_secret_enc, totp_last_step, created_at)
-sessions(id_hash, user_id, csrf, created_at, last_seen, ip)
-login_attempts(ip, ts)
+sessions(id_hash, user_id, csrf, mfa_done, created_at, last_seen, ip)   -- mfa_done=0: nur 2FA-Schritt, 5 Minuten gültig
+login_attempts(id, ip, ts)
 sites(id, slug, domain, www, title, template_id, port, status, is_staging, parent_site_id,
       db_name, db_user, db_pass_enc, basic_auth_hash, mem_limit, php_version, created_at)
 templates(id, name, locale, timezone, permalink, remove_samples, woocommerce,
@@ -340,4 +340,4 @@ Schritte, die auf spätere Meilensteine angewiesen sind (z. B. erstes Backup bei
 - Ende-zu-Ende-Tests nur auf einem Test-VPS. Für Let's-Encrypt-Tests den Staging-Endpunkt verwenden (`acme-staging-v02`), damit keine Rate-Limits greifen.
 - Der Fake-Runner-Test prüft, dass kein Secret in den Argumenten vorkommt.
 - Alle mit „(zu testen)“ markierten Punkte werden auf dem Test-VPS bestätigt; Abweichungen führen zur Anpassung dieser Datei.
-- `WPP_DEV=1`: lokale Pfade, Fake-Runner, Cookie ohne `__Host-`/`Secure` nur auf localhost. Authentifizierung und CSRF bleiben immer aktiv, gebunden wird nur an 127.0.0.1.
+- `WPP_DEV=1`: lokale Pfade, Fake-Runner, Cookie ohne `__Host-`/`Secure` nur auf localhost. Authentifizierung und CSRF bleiben immer aktiv, gebunden wird nur an 127.0.0.1. Daten liegen in `.wpp-dev/` (änderbar mit `WPP_DATA_DIR`); nur bei einer neuen Entwicklungs-Datenbank wird dort ein Schlüssel erzeugt. Der Origin ist `http://127.0.0.1:8090` (nicht `localhost`).

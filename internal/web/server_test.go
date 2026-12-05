@@ -1,0 +1,206 @@
+package web
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/meckpomboy/wp-plattform/internal/auth"
+	"github.com/meckpomboy/wp-plattform/internal/config"
+	"github.com/meckpomboy/wp-plattform/internal/crypto"
+	"github.com/meckpomboy/wp-plattform/internal/store"
+	"github.com/pquerna/otp/totp"
+)
+
+const (
+	origin   = "https://panel.example.com"
+	password = "correct horse battery"
+)
+
+type env struct {
+	t       *testing.T
+	handler http.Handler
+	svc     *auth.Service
+	secret  string
+	now     time.Time
+	cookie  *http.Cookie
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	box, err := crypto.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &env{t: t, svc: auth.New(st, box), now: time.Unix(1_800_000_000, 0)}
+	e.svc.Now = func() time.Time { return e.now }
+	e.svc.Sleep = func(context.Context, time.Duration) {}
+	key, err := e.svc.CreateUser(context.Background(), "admin", password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.secret = key.Secret()
+	app, err := New(config.Config{Origin: origin}, e.svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.handler = app.Handler()
+	return e
+}
+
+func (e *env) do(method, path, from string, form url.Values) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if from != "" {
+		r.Header.Set("Origin", from)
+	}
+	if e.cookie != nil {
+		r.AddCookie(e.cookie)
+	}
+	w := httptest.NewRecorder()
+	e.handler.ServeHTTP(w, r)
+	for _, c := range w.Result().Cookies() {
+		e.cookie = c
+	}
+	return w
+}
+
+func (e *env) expect(w *httptest.ResponseRecorder, status int, location string) {
+	e.t.Helper()
+	if w.Code != status || w.Header().Get("Location") != location {
+		e.t.Fatalf("got %d %q, want %d %q", w.Code, w.Header().Get("Location"), status, location)
+	}
+}
+
+func (e *env) code() string {
+	c, err := totp.GenerateCode(e.secret, e.now)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return c
+}
+
+var csrfRe = regexp.MustCompile(`name="csrf" value="([0-9a-f]{64})"`)
+
+func (e *env) csrf(path string) string {
+	m := csrfRe.FindStringSubmatch(e.do("GET", path, "", nil).Body.String())
+	if m == nil {
+		e.t.Fatalf("no csrf token on %s", path)
+	}
+	return m[1]
+}
+
+func (e *env) passwordStep() {
+	e.expect(e.do("POST", "/login", origin, url.Values{"username": {"admin"}, "password": {password}}), 303, "/login/2fa")
+}
+
+func TestLoginFlow(t *testing.T) {
+	e := newEnv(t)
+	e.expect(e.do("GET", "/", "", nil), 303, "/login")
+	e.expect(e.do("GET", "/unknown", "", nil), 303, "/login")
+
+	e.passwordStep()
+	if c := e.cookie; c.Name != "__Host-wpp" || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("bad cookie: %+v", c)
+	}
+	pending := e.cookie
+	e.expect(e.do("GET", "/", "", nil), 303, "/login/2fa") // password alone gives no access
+
+	token := e.csrf("/login/2fa")
+	e.expect(e.do("POST", "/login/2fa", origin, url.Values{"code": {e.code()}}), 403, "")
+	e.expect(e.do("POST", "/login/2fa", origin, url.Values{"csrf": {token}, "code": {e.code()}}), 303, "/")
+	if e.cookie.Value == pending.Value {
+		t.Fatal("session id was not renewed")
+	}
+	w := e.do("GET", "/", "", nil)
+	e.expect(w, 200, "")
+	if !strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "default-src 'self'; frame-ancestors 'none'") {
+		t.Fatal("missing CSP")
+	}
+
+	e.expect(e.do("POST", "/logout", origin, nil), 403, "")
+	full := e.cookie
+	e.expect(e.do("POST", "/logout", origin, url.Values{"csrf": {e.csrf("/")}}), 303, "/login")
+	e.cookie = full
+	e.expect(e.do("GET", "/", "", nil), 303, "/login")
+}
+
+func TestPostNeedsExactOrigin(t *testing.T) {
+	e := newEnv(t)
+	form := url.Values{"username": {"admin"}, "password": {password}}
+	for _, from := range []string{"", "null", "https://evil.example.com", origin + ".evil.com"} {
+		e.expect(e.do("POST", "/login", from, form), 403, "")
+	}
+}
+
+func TestTOTPStepWorksOnlyOnce(t *testing.T) {
+	e := newEnv(t)
+	code := e.code()
+	for i, want := range []int{303, 401} {
+		e.cookie = nil
+		e.passwordStep()
+		w := e.do("POST", "/login/2fa", origin, url.Values{"csrf": {e.csrf("/login/2fa")}, "code": {code}})
+		if w.Code != want {
+			t.Fatalf("use %d: got %d, want %d", i+1, w.Code, want)
+		}
+	}
+}
+
+func TestRateLimit(t *testing.T) {
+	e := newEnv(t)
+	bad := url.Values{"username": {"admin"}, "password": {"wrong"}}
+	for range 5 {
+		e.expect(e.do("POST", "/login", origin, bad), 401, "")
+	}
+	good := url.Values{"username": {"admin"}, "password": {password}}
+	e.expect(e.do("POST", "/login", origin, good), 429, "")
+	e.now = e.now.Add(14 * time.Minute)
+	e.expect(e.do("POST", "/login", origin, good), 429, "")
+	e.now = e.now.Add(2 * time.Minute)
+	e.expect(e.do("POST", "/login", origin, good), 303, "/login/2fa")
+}
+
+func TestSessionExpiry(t *testing.T) {
+	for name, step := range map[string]time.Duration{"idle": 61 * time.Minute, "absolute": 50 * time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			e.passwordStep()
+			e.expect(e.do("POST", "/login/2fa", origin, url.Values{"csrf": {e.csrf("/login/2fa")}, "code": {e.code()}}), 303, "/")
+			start := e.now
+			for e.now.Sub(start) < 12*time.Hour {
+				e.now = e.now.Add(step)
+				if e.do("GET", "/", "", nil).Code == 303 {
+					if name == "absolute" && e.now.Sub(start) < 12*time.Hour {
+						t.Fatalf("expired too early: %v", e.now.Sub(start))
+					}
+					return
+				}
+			}
+			t.Fatal("session did not expire")
+		})
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:1234"
+	r.Header.Add("X-Forwarded-For", "198.51.100.1, 203.0.113.7")
+	if got := clientIP(r); got != "203.0.113.7" {
+		t.Fatalf("behind proxy: %s", got)
+	}
+	r.RemoteAddr = "192.0.2.9:1234"
+	if got := clientIP(r); got != "192.0.2.9" {
+		t.Fatalf("direct client must not set its ip: %s", got)
+	}
+}
