@@ -1,0 +1,6 @@
+.env
+*.pass
+*.key
+/_backup-*/
+/wpp
+/old-plattform/

@@ -1,0 +1,4 @@
+# Bootstrap config only. The panel later replaces it via the admin socket.
+{
+	admin unix//run/wpp/caddy/admin.sock
+}

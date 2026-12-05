@@ -1,0 +1,64 @@
+name: wpp
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine
+    container_name: caddy
+    restart: unless-stopped
+    network_mode: host
+    command: caddy run --resume --config /etc/caddy/Caddyfile --adapter caddyfile
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - /run/wpp/caddy:/run/wpp/caddy
+      - /var/log/wpp/caddy:/var/log/caddy
+      - /var/lib/wpp/certs:/certs:ro
+    logging: &logging
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  mariadb:
+    image: mariadb:11.8.10
+    container_name: mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/mariadb_root
+      MARIADB_ROOT_HOST: localhost
+    secrets: [mariadb_root]
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      retries: 10
+    logging: *logging
+
+  # Portainer controls the Docker socket and is therefore root equivalent.
+  # It is bound to localhost only; use an SSH tunnel to reach it.
+  portainer:
+    image: portainer/portainer-ce:lts
+    container_name: portainer
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9443:9443"
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - portainer_data:/data
+    logging: *logging
+
+secrets:
+  mariadb_root:
+    file: /etc/wpp/mariadb_root.pass
+
+volumes:
+  caddy_data:
+  caddy_config:
+  mariadb_data:
+  portainer_data:

@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hosting-Panel Entwurf</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Draft of the panel UI. Self-contained, no external assets.
+   In the real app CSS and JS move to embedded files (strict CSP, no inline styles). */
+@font-face{font-family:"IBM Plex Sans";font-weight:400;font-display:swap;src:url("../internal/web/static/fonts/IBMPlexSans-Regular-Latin1.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;font-display:swap;src:url("../internal/web/static/fonts/IBMPlexSans-SemiBold-Latin1.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:400;font-display:swap;src:url("../internal/web/static/fonts/IBMPlexMono-Regular-Latin1.woff2") format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-weight:600;font-display:swap;src:url("../internal/web/static/fonts/IBMPlexMono-SemiBold-Latin1.woff2") format("woff2")}
+:root{color-scheme:light dark;
+ --bg:light-dark(#f3f5f4,#101513);--panel:light-dark(#fff,#171e1b);--sunken:light-dark(#e9edeb,#0b0f0e);--ink:light-dark(#17211e,#e4ebe8);--mut:light-dark(#55625e,#9aaaa4);
+ --line:light-dark(#d5dcd9,#2a3531);--field:light-dark(#7c8884,#687a73);
+ --acc:light-dark(#0b6158,#5cc4b4);--on-acc:light-dark(#fff,#06201c);--accbg:light-dark(#dcefea,#14332e);
+ --ok:light-dark(#1d6b35,#7bcf8c);--okbg:light-dark(#e2f1e5,#16301d);--warn:light-dark(#855400,#e8b45a);--warnbg:light-dark(#fbefd5,#33260d);
+ --bad:light-dark(#a92b1f,#ff8d7e);--badbg:light-dark(#fbe5e1,#3b1a16);
+ --sans:"IBM Plex Sans",system-ui,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);margin:0}
+a{color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main:focus{outline:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.skip{position:absolute;left:8px;top:-60px;z-index:10;background:var(--panel);padding:8px 12px;border-radius:8px}
+.skip:focus{top:8px}
+.wrap{padding-block:20px;padding-left:max(3vw,16px,env(safe-area-inset-left,0px));padding-right:max(3vw,16px,env(safe-area-inset-right,0px))}
+.note{color:var(--mut);font-size:13px;margin:0 0 12px}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr);background:var(--panel);border:1px solid var(--line);min-height:680px}
+.app>*,.grid2>*,.kpis>*,.cols>*,.stackv>*{min-width:0}
+.app.bare{grid-template-columns:minmax(0,1fr)}
+.app.bare .side{display:none}
+.side{background:var(--bg);color:var(--ink);border-right:1px solid var(--line);padding:18px 12px;display:flex;flex-direction:column;gap:2px}
+.brand{font-family:var(--mono);overflow-wrap:anywhere;font-weight:700;font-size:16px;padding:4px 10px 16px;display:flex;gap:8px;align-items:center}
+.brandrow{display:flex;justify-content:space-between;align-items:center}
+.menubtn{display:none;font:inherit;font-weight:600;background:none;color:var(--ink);border:1px solid var(--field);border-radius:3px;padding:8px 14px;cursor:pointer}
+.menu{display:flex;flex-direction:column;gap:2px;flex:1}
+.side a,.side .linkbtn{color:var(--ink);text-decoration:none;padding:7px 10px;border-radius:3px;font-size:14px}
+.side a:hover,.side .linkbtn:hover{background:var(--sunken)}
+.side a[aria-current]{background:var(--accbg);box-shadow:inset 3px 0 var(--acc);font-weight:600}
+.side .sep{height:1px;background:var(--line);margin:10px 4px}
+.side .group{font-size:12px;color:var(--mut);padding:0 10px 4px}
+.side .user{margin-top:auto;font-size:12px;color:var(--mut);padding:10px 10px 0}
+.side .linkbtn{font-family:inherit;background:none;border:0;text-align:left;cursor:pointer}
+main{padding:24px clamp(16px,3vw,32px);display:flex;flex-direction:column;gap:18px;min-width:0;max-width:1240px;width:100%}
+h1,h2,b,th{font-weight:600}
+h1{font-size:24px;line-height:1.15;letter-spacing:-.02em;margin:0;overflow-wrap:anywhere}
+h2{font-size:16px;margin:0 0 10px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mt{margin-top:12px}.mb{margin-bottom:12px}
+.btn{font:inherit;font-weight:600;border:1px solid var(--field);background:var(--panel);color:var(--ink);padding:7px 14px;border-radius:3px;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+.btn.p{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn.s{padding:5px 10px;font-size:13px}
+.btn:hover{filter:brightness(1.07)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.card{border-top:1px solid var(--line);padding:16px 0 0;min-width:0}
+form.card,.auth.card{border:1px solid var(--line);border-radius:6px;padding:16px}
+.narrow{max-width:640px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi b{display:block;font-size:28px;letter-spacing:-.02em;line-height:1.15}
+.kpi span{color:var(--mut);font-size:13px}
+a.kpi{text-decoration:none;color:inherit}
+a.kpi.bad-kpi{border-color:var(--bad)}.bad-kpi b{color:var(--bad)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-weight:500;font-size:13px;padding:8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+td.act{text-align:right}
+td.act .actions{justify-content:flex-end}
+.tag{display:inline-block;font-size:13px;white-space:nowrap}
+.ok{background:var(--okbg);color:var(--ok)}.warn{background:var(--warnbg);color:var(--warn)}.bad{background:var(--badbg);color:var(--bad)}.inf{background:var(--accbg);color:var(--acc)}
+/* normal states stay quiet; shape plus word, never colour alone */
+.tag.ok,.tag.inf{background:none;color:var(--mut)}.tag.warn,.tag.bad{font-weight:600;padding:1px 6px;border-radius:3px}
+.tag.ok::before{content:"● "}.tag.inf::before{content:"○ "}.tag.warn::before{content:"▲ "}.tag.bad::before{content:"■ "}
+.dom{font-family:var(--mono);font-size:13px}table{font-variant-numeric:tabular-nums}
+.todo{list-style:none;margin:0;padding:0}.status{color:var(--mut);margin:0}
+.more{display:inline-block;text-align:left}.more summary{list-style:none;cursor:pointer;border:1px solid var(--field);border-radius:3px;padding:2px 10px}
+.more summary::-webkit-details-marker{display:none}.more[open]>div{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.alert{border:1px solid currentColor;border-radius:3px;padding:10px 12px;font-size:14px;margin:0}
+.alert a{color:inherit;font-weight:600}
+.alert ul{margin:4px 0 0;padding-left:18px}
+.mut{color:var(--mut);font-size:13px}
+.err{color:var(--bad);font-size:13px;margin:4px 0 0}
+.empty{text-align:center;color:var(--mut);padding:28px 16px}
+.grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;align-items:start}
+.grid2.rev{grid-template-columns:minmax(0,1fr) minmax(0,2.2fr)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 16px}
+.stackv{display:flex;flex-direction:column;gap:16px}
+label{display:block;font-size:13px;font-weight:600;margin:0 0 5px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;min-width:0;padding:9px 11px;border:1px solid var(--field);border-radius:3px;background:var(--panel);color:var(--ink)}
+[aria-invalid=true]{border-color:var(--bad);border-width:2px}
+fieldset{border:0;padding:0;margin:0 0 14px;min-width:0}
+legend{font-size:13px;font-weight:600;padding:0;margin-bottom:5px}
+.f{margin-bottom:14px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:500;font-size:14px;margin:0;padding:4px 0}
+.chk input{width:18px;height:18px;flex:none}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid var(--line)}
+.tabs a{font-size:14px;text-decoration:none;border-bottom:2px solid transparent;padding:8px 12px;color:var(--mut)}
+.tabs a[aria-current]{color:var(--ink);border-color:var(--acc);font-weight:600}
+.log{font:13px/1.6 ui-monospace,Menlo,Consolas,monospace;background:#0f1217;color:#cfd6df;border-radius:8px;padding:12px;min-height:120px;overflow-wrap:anywhere;margin:0;list-style:none}
+.log .d{color:#4cd187}.log .x{color:#ff7b6e}.log .w{color:#9aa3ae}
+.pk{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;overflow-wrap:anywhere}
+.pk:last-child{border-bottom:0}
+.savebar{position:sticky;bottom:0;background:var(--panel);border-top:1px solid var(--line);margin:0 -16px -16px;padding:12px 16px;border-radius:0 0 10px 10px}
+.secret{font:16px ui-monospace,Menlo,Consolas,monospace;background:var(--accbg);padding:6px 10px;border-radius:6px;overflow-wrap:anywhere}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--field);border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+.auth{max-width:380px;width:100%;margin:40px auto}
+dialog{border:1px solid var(--field);border-radius:6px;background:var(--panel);color:var(--ink);padding:20px;width:min(460px,calc(100vw - 24px))}
+dialog::backdrop{background:#0009}
+dialog h2{font-size:18px}
+.arch{display:grid;gap:12px}
+.zone{border:1.5px dashed var(--line);border-radius:12px;padding:14px;min-width:0}
+.zone>.mut{margin-bottom:8px;display:block}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+.box{border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:10px 12px;flex:1 1 170px;min-width:0;overflow-wrap:anywhere}
+.box b{display:block;font-size:14px}
+.box small{color:var(--mut);font-size:12.5px;display:block}
+.box.a{border-color:var(--acc);background:var(--accbg)}
+.arrow{text-align:center;color:var(--mut);font-size:13px}
+.sitez{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.sitez .zone{border-style:solid;background:light-dark(#f7f8fa,#111419)}
+@media(pointer:coarse){.more summary,.btn,.side a,.side .linkbtn,.tabs a,.menubtn,.chk{min-height:44px}.btn,.tabs a{display:inline-flex;align-items:center;justify-content:center}}
+@media(max-width:820px){
+ .app{grid-template-columns:minmax(0,1fr);align-content:start}
+ .side{padding:10px}
+ .brand{padding:4px 8px}
+ .menubtn{display:block}
+ .menu{display:none}.menu.open{display:flex;padding-top:8px}
+ .grid2,.grid2.rev{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+ .tag{white-space:normal}
+ .wrap{padding:0}.note{padding:8px 12px;margin:0}.app{border:0;border-radius:0}main{padding:16px 12px}
+ .savebar{margin:0 -16px -16px;padding:10px 12px}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi b{font-size:22px}
+ .stack,.stack tbody,.stack tr,.stack td{display:block}
+ .stack thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .stack tr{padding:10px 0;border-bottom:1px solid var(--line)}
+ .stack tr:last-child{border-bottom:0}
+ .stack td{border:0;padding:3px 0;text-align:left;overflow-wrap:anywhere}
+ .stack td[data-label]::before{content:attr(data-label) ": ";color:var(--mut);font-size:13px}
+ .stack td:empty{display:none}
+ .stack td.act .actions{justify-content:flex-start;margin-top:4px}
+}
+</style>
+</head><body>
+
+<a class="skip" href="#view" id="skip">Zum Inhalt</a>
+<div class="wrap">
+<p class="note">Klickbarer Entwurf mit Beispieldaten. Nichts hier ist echt verbunden.</p>
+<div class="app" id="app">
+<nav class="side" aria-label="Hauptnavigation">
+  <div class="brandrow"><div class="brand">panel.bergmann.dev</div><button type="button" class="menubtn" id="menubtn" aria-expanded="false" aria-controls="menu">Menü</button></div>
+  <div class="menu" id="menu">
+    <a href="#dashboard" data-v="dashboard">Übersicht</a>
+    <a href="#sites" data-v="sites">Sites</a>
+    <a href="#updates" data-v="updates">Updates</a>
+    <a href="#jobs" data-v="jobs">Aufgaben</a>
+    <div class="sep"></div>
+    <a href="#vorlagen" data-v="vorlagen">Vorlagen</a>
+    <a href="#pakete" data-v="pakete">Paket-Bibliothek</a>
+    <a href="#ssl" data-v="ssl">SSL-Zertifikate</a>
+    <a href="#backups" data-v="backups">Backups</a>
+    <a href="#sicherheit" data-v="sicherheit">Sicherheit</a>
+    <a href="#einstellungen" data-v="einstellungen">Einstellungen</a>
+    <div class="sep"></div>
+    <div class="group">Nur im Entwurf</div>
+    <a href="#login" data-v="login">Login und 2FA</a>
+    <a href="#zustaende" data-v="zustaende">Zustände</a>
+    <a href="#monitoring" data-v="monitoring">Monitoring (Phase 2)</a>
+    <a href="#cloudflare" data-v="cloudflare">Cloudflare (Phase 2)</a>
+    <a href="#architektur" data-v="architektur">Architektur</a>
+    <div class="user">Angemeldet: lars · 2FA aktiv</div>
+    <a href="#login">Abmelden</a>
+  </div>
+</nav>
+<main id="view" tabindex="-1"></main>
+</div>
+</div>
+
+<dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+
+<script>
+{
+const ADMIN='panel.bergmann.dev';
+const $=(s,r=document)=>r.querySelector(s);
+const v=$('#view'), dlg=$('#dlg');
+const tag=(c,t)=>`<span class="tag ${c}">${t}</span>`;
+const btn=(t,cls='',attr='')=>`<button type="button" class="btn ${cls}" ${attr}>${t}</button>`;
+const head=(t,actions='',sub='')=>`<div class="top"><div><h1>${t}</h1>${sub?`<span class="mut">${sub}</span>`:''}</div>${actions?`<div class="actions">${actions}</div>`:''}</div>`;
+const table=(cols,rows)=>`<table class="stack" role="table"><thead role="rowgroup"><tr role="row">${cols.map(c=>`<th role="columnheader" scope="col">${c||'<span class="sr">Aktionen</span>'}</th>`).join('')}</tr></thead><tbody role="rowgroup">${rows.map(r=>`<tr role="row">${r.map((c,i)=>cols[i]?`<td role="cell" data-label="${cols[i]}">${c}</td>`:`<td role="cell" class="act">${c?`<div class="actions">${c}</div>`:''}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const field=(id,label,attr='',hint='')=>`<div class="f"><label for="${id}">${label}</label><input id="${id}" name="${id}" ${attr}>${hint?`<div class="mut">${hint}</div>`:''}</div>`;
+const select=(id,label,opts)=>`<div class="f"><label for="${id}">${label}</label><select id="${id}" name="${id}">${opts.map(o=>`<option>${o}</option>`).join('')}</select></div>`;
+const check=(label,on,attr='')=>`<label class="chk"><input type="checkbox" ${on?'checked':''} ${attr}> ${label}</label>`;
+const more=(label,items)=>`<details class="more"><summary aria-label="Aktionen für ${label}">⋯</summary><div>${items}</div></details>`;
+const totp=()=>field('code','Bestätigungscode (2FA)','inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required','Jeder Code gilt nur einmal.');
+const pk=(a,b='')=>`<div class="pk"><span>${a}</span>${b}</div>`;
+
+const sites=[
+ {d:'shop-mueller.de',t:'WooCommerce',u:3,b:'04.12.2026, 03:00',ssl:['ok',"Let's Encrypt"]},
+ {d:'staging.shop-mueller.de',t:'Staging von shop-mueller.de',u:0,b:'04.12.2026, 03:00',ssl:['ok',"Let's Encrypt"]},
+ {d:'praxis-weber.de',t:'Firmenseite',u:1,b:'04.12.2026, 03:00',ssl:['inf','Eigenes Zert. · 212 Tage']},
+ {d:'blog.bergmann.dev',t:'Blog',u:1,b:'04.12.2026, 03:00',ssl:['ok',"Let's Encrypt"]},
+ {d:'test.hofladen-see.de',t:'WooCommerce',u:5,b:'03.12.2026, 03:00',ssl:['ok',"Let's Encrypt"]}
+];
+const siteTable=()=>table(['Domain','Vorlage','Status','Updates','SSL','Letztes Backup'],sites.map(s=>[`<a href="#site" class="dom">${s.d}</a>`,s.t,tag('ok','Läuft'),s.u?tag('warn',s.u+' offen'):tag('ok','aktuell'),tag(...s.ssl),s.b]));
+
+const tpls=[
+ {n:'Firmenseite',p:['GeneratePress (Theme)','Yoast SEO','Contact Form 7','WP Mail SMTP','firma-basis (eigenes ZIP)'],o:'Deutsch, Europe/Berlin, Permalinks /%postname%/, Beispielinhalte entfernen'},
+ {n:'WooCommerce',p:['Storefront (Theme)','WooCommerce','Germanized','WP Mail SMTP','shop-anpassungen (eigenes ZIP)'],o:'Deutsch, Europe/Berlin, Währung EUR, Beispielinhalte entfernen'},
+ {n:'Blog',p:['Twenty Twenty-Five (Theme)','Akismet','Yoast SEO'],o:'Deutsch, Europe/Berlin, Kommentare moderiert'},
+ {n:'Leer',p:[],o:'Nur WordPress-Kern'}
+];
+const hardening=['Dateieditor im WP-Admin aus','Login-Schutz per fail2ban (5 Versuche in 10 Min)','xmlrpc.php gesperrt','Echter Cron statt WP-Cron','PHP in Uploads blockieren','Sicherheits-Header'];
+
+/* order follows PROJEKT.md 7.3 */
+const steps=['DNS prüfen','Docker-Netz und Volume anlegen','Datenbank und DB-Benutzer anlegen','WordPress-Container starten, auf wp-config.php warten','wp core install','Vorlage anwenden: Sprache, Zeitzone, Permalinks, Beispielinhalte, Pakete, WooCommerce, Härtung, WP-CLI-Befehle','Caddy neu laden','Zertifikat prüfen','Erstes Backup'];
+const logLine=(c,s,t)=>`<li><span class="${c}">${s}</span> ${t}</li>`;
+
+const jobs=[
+ ['#128','Site anlegen: neuer-kunde.de',tag('bad','Fehlgeschlagen'),'04.12.2026, 16:02'],
+ ['#127','Backup aller Sites',tag('ok','Fertig'),'04.12.2026, 03:00'],
+ ['#126','Plugin-Update WooCommerce auf shop-mueller.de',tag('ok','Fertig'),'03.12.2026, 11:20'],
+ ['#125','Staging klonen: shop-mueller.de',tag('ok','Fertig'),'01.12.2026, 09:45']
+];
+const jobTable=()=>table(['Nr.','Aufgabe','Status','Gestartet'],jobs.map(j=>[j[0],`<a href="#job">${j[1]}</a>`,j[2],j[3]]));
+
+const password=()=>`<div class="card narrow"><h2>Admin-Passwort: nur jetzt sichtbar</h2><p class="mut mb">Es wird nicht gespeichert. Kopiere es in deinen Passwortmanager, bevor du die Seite verlässt.</p><div class="actions"><code class="secret">Beispiel-7Qm4-xT9r</code>${btn('Kopieren','','data-copy')}</div><p class="mut mt" role="status" id="copied"></p></div>`;
+
+const V={
+dashboard:()=>`${head('Übersicht','<a class="btn p" href="#neu">+ Neue Site</a>')}
+<div class="card"><h2>Zu erledigen</h2><ul class="todo">
+<li>${pk('<span class="dom">test.hofladen-see.de</span> · '+tag('bad','DNS zeigt nicht auf den Server'),'<a class="btn s" href="#ssl">Prüfen</a>')}</li>
+<li>${pk('<span class="dom">blog.bergmann.dev</span> · '+tag('bad','Backup vom 02.12. fehlgeschlagen'),'<a class="btn s" href="#backups">Ansehen</a>')}</li>
+<li>${pk('<span class="dom">praxis-weber.de</span> · '+tag('warn','Sicherheitslücke in Contact Form 7'),'<a class="btn s" href="#sicherheit">Ansehen</a>')}</li></ul></div>
+<p class="status">4 Sites, 1 Staging · letztes Backup heute 03:00 · nächster Zertifikatsablauf in 42 Tagen · <a href="#updates">10 Updates</a></p>
+<div class="card"><h2>Sites</h2>${siteTable()}</div>
+<div class="card"><h2>Letzte Aufgaben</h2>${jobTable()}</div>`,
+
+updates:()=>`${head('Updates',btn('Ausgewählte aktualisieren …','p','data-dlg="update"'),'Eine Zeile pro Paket, über alle Sites.')}
+<div class="card">${table(['Paket','Neue Version','Betroffene Sites',''],[['WooCommerce','9.5.0','shop-mueller.de, test.hofladen-see.de'],['Germanized','3.18.4','shop-mueller.de, test.hofladen-see.de'],['Contact Form 7','5.9.5','praxis-weber.de']].map(r=>[check(r[0],1),r[1],`<span class="dom">${r[2]}</span>`,more(r[0],'<a class="btn s" href="#paket">Versionen</a>')]))}
+<p class="mut mt">Vorher Backup, danach Prüfaufruf der Site. Schlägt er fehl, bietet die Aufgabe die Wiederherstellung an.</p></div>`,
+
+sites:()=>`${head('Sites','<a class="btn p" href="#neu">+ Neue Site</a>')}<div class="card">${siteTable()}</div>`,
+
+site:sub=>{const i=Math.max(0,tabs.findIndex(t=>t[0]===sub));return `${head('shop-mueller.de',`<a class="btn" href="#site/${tabs[i][0]}">WP-Admin öffnen</a>${btn('Backup jetzt')}${btn('Site löschen …','danger','data-dlg="del"')}`,'WooCommerce · WordPress 6.9 · PHP 8.3 · Status: läuft')}
+<nav class="tabs" aria-label="Bereiche der Site">${tabs.map((t,n)=>`<a href="#site/${t[0]}" ${n===i?'aria-current="page"':''}>${t[1]}</a>`).join('')}</nav>${tabs[i][2]()}`},
+
+neu:()=>`<h1>Neue WordPress-Site</h1>
+<div class="grid2"><form class="card" id="nf">
+ ${field('domain','Domain','value="neuer-kunde.de" required autocomplete="off" spellcheck="false"','Ohne https://, z. B. kunde.de')}
+ ${check('www-Variante mit einrichten',1,'name="www"')}
+ <div class="mt"></div>
+ ${field('title','Seitentitel','value="Neuer Kunde GmbH" required')}
+ <div class="f"><label for="php">PHP-Version</label><select id="php" name="php_version"><option value="8.4">8.4 (Standard)</option><option value="8.3">8.3</option></select></div>
+ <div class="f"><label for="tpl">Vorlage</label><select id="tpl" name="template">${tpls.map((t,i)=>`<option value="${i}">${t.n}</option>`).join('')}</select></div>
+ ${field('adm','Admin-Benutzer','value="admin-nk" required autocomplete="off"','Das Passwort wird erzeugt und einmalig angezeigt.')}
+ ${field('mail','Admin-E-Mail','type="email" value="info@neuer-kunde.de" required autocomplete="off"')}
+ ${select('sslmode','SSL',["Let's Encrypt (automatisch)",'Eigenes Zertifikat hochladen …'])}
+ <details class="f"><summary>Dateien für eigenes Zertifikat</summary>${field('ncrt','Zertifikat','type="file"')}${field('nkey','Privater Schlüssel','type="file"')}${field('nchain','Zwischenzertifikate (optional)','type="file"')}</details>
+ ${field('nmem','Speicherlimit (MB)','type="number" min="128" step="64" value="512"')}
+ ${check('Staging-Kopie gleich mit anlegen (mit Passwortschutz)',0,'name="staging"')}
+ <div class="mt"><button class="btn p" type="submit" id="create">Site anlegen</button></div>
+</form>
+<div class="stackv">
+<div class="card"><h2>Wird automatisch installiert</h2><div id="tplprev"></div></div>
+<div class="card"><h2>Fortschritt</h2><ol class="log" id="log" role="log" aria-live="polite"><li class="w">Startet nach „Site anlegen“.</li></ol></div>
+<div id="pw" hidden>${password()}</div>
+</div></div>`,
+
+jobs:()=>`${head('Aufgaben','','Ein Worker arbeitet die Aufgaben nacheinander ab.')}<div class="card">${jobTable()}</div>`,
+
+job:()=>`${head('Aufgabe #128: Site anlegen','<a class="btn" href="#jobs">Alle Aufgaben</a><a class="btn p" href="#neu">Erneut versuchen</a>','neuer-kunde.de · gestartet 04.12.2026, 16:02 · Dauer 48 s')}
+<p class="alert bad"><b>Fehlgeschlagen bei Schritt 5: wp core install.</b> Alles Angelegte wurde wieder entfernt: Container, Volume, Netz, Datenbank, DB-Benutzer, Caddy-Route.</p>
+<div class="card"><h2>Protokoll</h2><ol class="log" role="log">
+${steps.slice(0,4).map(s=>logLine('d','✓',s)).join('')}
+${logLine('x','✗','Fehler: wp core install: Datenbankverbindung nicht möglich')}
+${logLine('w','↺','Rollback: Container, Volume, Netz entfernt')}
+${logLine('w','↺','Rollback: Datenbank, Benutzer, Route entfernt')}</ol>
+<p class="mut mt">Solange eine Aufgabe läuft, lädt die Seite das Protokoll jede Sekunde nach.</p></div>
+<div class="zone stackv"><span class="mut">Nur im Entwurf: so sieht dieselbe Seite bei Erfolg aus</span><p class="alert ok">Fertig. Die Site ist unter https://neuer-kunde.de erreichbar.</p>
+${password()}</div>`,
+
+vorlagen:()=>`${head('Vorlagen',btn('+ Neue Vorlage'))}
+<div class="grid2 rev"><div class="card"><h2>Alle Vorlagen</h2>${tpls.map((t,i)=>pk(`<b>${t.n}</b><br><span class="mut">${t.p.length} Pakete</span>`,i===1?tag('inf','wird bearbeitet'):btn('Bearbeiten','s',`aria-label="${t.n} bearbeiten"`))).join('')}</div>
+<form class="card"><h2>Vorlage bearbeiten: WooCommerce</h2>
+ ${field('tname','Name','value="WooCommerce" required')}
+ <fieldset><legend>Pakete (Reihenfolge der Installation)</legend>
+ ${tpls[1].p.map((p,i)=>pk(p,`<span class="actions">${i?check('aktivieren',1,`aria-label="${p} aktivieren"`):`<label class="chk"><input type="radio" name="theme" checked> aktives Theme</label>`}${btn('↑','s',`aria-label="${p} nach oben"${i?'':' disabled'}`)}${btn('↓','s',`aria-label="${p} nach unten"${i<4?'':' disabled'}`)}${btn('Entfernen','s',`aria-label="${p} entfernen"`)}</span>`)).join('')}
+ <div class="actions mt">${btn('+ aus Bibliothek','s')}${btn('+ wordpress.org-Slug','s')}</div></fieldset>
+ <div class="cols">${select('locale','Sprache',['de_DE','de_AT','de_CH','en_US'])}${select('tz','Zeitzone',['Europe/Berlin','Europe/Vienna','Europe/Zurich'])}</div>
+ ${field('permalink','Permalinks','value="/%postname%/"')}
+ <fieldset><legend>Optionen</legend>${check('Beispielinhalte entfernen',1)}${check('WooCommerce einrichten',1)}</fieldset>
+ <fieldset><legend>Härtung</legend>${hardening.map(h=>check(h,1)).join('')}</fieldset>
+ <div class="f"><label for="cli">Zusätzliche WP-CLI-Befehle</label><textarea id="cli" rows="3" spellcheck="false">option update woocommerce_currency EUR
+rewrite flush</textarea><div class="mut">Eine Zeile pro Befehl, ohne führendes „wp“.</div></div>
+ ${totp()}
+ <div class="savebar actions">${btn('Speichern','p')}${btn('Vorlage löschen','danger')}<span class="mut">Gilt nur für neue Sites.</span></div>
+</form></div>`,
+
+pakete:()=>`${head('Paket-Bibliothek')}
+<div class="card">${table(['Paket','Typ','Quelle','Version','Genutzt in',''],[['shop-anpassungen','Plugin','eigenes ZIP','1.4.2','1 Vorlage, 1 Site'],['firma-basis','Plugin','eigenes ZIP','2.0.0','1 Vorlage, 1 Site'],['kunde-theme-child','Theme','eigenes ZIP','1.1.0','1 Site'],['woocommerce','Plugin','wordpress.org','neueste','1 Vorlage, 2 Sites'],['woocommerce-germanized','Plugin','wordpress.org','neueste','1 Vorlage, 2 Sites'],['wp-mail-smtp','Plugin','wordpress.org','neueste','2 Vorlagen, 4 Sites'],['generatepress','Theme','wordpress.org','neueste','1 Vorlage']].map(r=>[`<b>${r[0]}</b>`,r[1],r[2],r[3],r[4],btn('Details','s',`data-go="paket" aria-label="Details zu ${r[0]}"`)]))}</div>
+<div class="grid2"><form class="card"><h2>Eigenes ZIP hochladen</h2><div class="f"><label for="zip">Plugin oder Theme (.zip, höchstens 100 MB)</label><input id="zip" type="file" accept=".zip"></div>${totp()}${btn('Hochladen','p')}<p class="mut mt">Name und Version werden aus dem ZIP gelesen. Auf Sites aktualisierst du per Klick.</p></form>
+<form class="card"><h2>Von wordpress.org eintragen</h2>${field('slug','Slug','placeholder="z. B. wp-mail-smtp" pattern="[a-z0-9\\-]+"','Wird beim Speichern bei wordpress.org geprüft.')}${btn('Hinzufügen')}</form></div>`,
+
+paket:()=>`${head('shop-anpassungen','<a class="btn" href="#pakete">Zur Bibliothek</a>','Plugin · eigenes ZIP')}
+<div class="card"><h2>Versionen</h2>${pk('<b>1.4.2</b> · hochgeladen 28.11.2026',tag('inf','neueste'))}${pk('1.4.1 · hochgeladen 02.10.2026')}</div>
+<div class="card"><h2>Genutzt in</h2>${pk('Vorlage WooCommerce')}${pk('shop-mueller.de · installiert 1.4.1',btn('Auf 1.4.2 aktualisieren','s'))}</div>
+<div class="card"><h2>Auf weiterer Site installieren</h2><div class="cols">${select('target','Site',sites.map(s=>s.d))}</div>${check('nach der Installation aktivieren',1)}<div class="mt">${btn('Installieren','p')}</div></div>`,
+
+ssl:()=>`${head('SSL-Zertifikate','<button type="button" class="btn" data-scroll="upload">Eigenes Zertifikat hochladen</button>')}
+<div class="card"><h2>Zertifikate</h2><p class="mut mb">Let's-Encrypt-Zertifikate holt und erneuert Caddy selbst. Schlägt die Ausstellung fehl, siehst du den Grund und kannst nach der Korrektur neu anfordern. Eigene Zertifikate: Warnung 30 Tage vor Ablauf.</p>
+${table(['Domain','Art','Gültig bis','Status',''],[
+['praxis-weber.de, www','Eigenes (Sectigo)','04.07.2027',tag('ok','gültig, 212 Tage'),''],
+['shop-mueller.de, www',"Let's Encrypt",'01.02.2027',tag('ok','erneuert automatisch'),''],
+['staging.shop-mueller.de',"Let's Encrypt",'01.02.2027',tag('ok','erneuert automatisch'),''],
+['blog.bergmann.dev',"Let's Encrypt",'15.01.2027',tag('ok','erneuert automatisch'),''],
+['test.hofladen-see.de',"Let's Encrypt",'–',tag('bad','DNS zeigt nicht auf Server')+'<div class="mut">A-Record: 85.13.140.2, erwartet 49.12.88.17</div>',btn('Jetzt anfordern','s','id="req" aria-label="Zertifikat für test.hofladen-see.de jetzt anfordern"')],
+[ADMIN,"Let's Encrypt",'20.02.2027',tag('ok','erneuert automatisch'),''],
+['db.'+ADMIN,"Let's Encrypt",'20.02.2027',tag('ok','erneuert automatisch'),'']])}
+<ol class="log mt" id="lelog" role="log" aria-live="polite" hidden></ol></div>
+<form class="card" id="upload" tabindex="-1"><h2>Eigenes Zertifikat hochladen</h2><div class="cols">
+${select('certdom','Domain',['praxis-weber.de'])}
+<div class="f"><label for="crt">Zertifikat (.crt/.pem)</label><input id="crt" type="file" accept=".crt,.pem"></div>
+<div class="f"><label for="key">Privater Schlüssel (.key)</label><input id="key" type="file" accept=".key,.pem" aria-invalid="true" aria-describedby="key-err"><p class="err" id="key-err">Beispielfehler: Schlüssel passt nicht zum Zertifikat.</p></div>
+<div class="f"><label for="chain">Zwischenzertifikate (optional)</label><input id="chain" type="file"></div></div>
+<p class="mut mb">Geprüft wird, ob Schlüssel und Zertifikat zusammenpassen und die Domain abgedeckt ist.</p>${btn('Hochladen und aktivieren','p')}</form>`,
+
+backups:()=>`${head('Backups',btn('Alle jetzt sichern','p'))}
+<div class="kpis"><div class="card kpi"><b>03:00</b><span>Zeitplan, täglich</span></div><div class="card kpi"><b>7 / 4 / 6</b><span>Tage / Wochen / Monate aufbewahrt</span></div><div class="card kpi"><b>18,4 GB</b><span>Storage Box (verschlüsselt)</span></div></div>
+<div class="card"><div class="cols">${select('bsite','Site filtern',['Alle Sites',...sites.map(s=>s.d)])}</div>
+${table(['Zeitpunkt','Site','Art','Größe','Status',''],[['04.12.2026, 03:00','täglich'],['03.12.2026, 11:20','vor Update'],['03.12.2026, 03:00','täglich'],['01.12.2026, 09:44','vor Live-Schalten'],['30.11.2026, 18:05','manuell']].map(b=>[b[0],'shop-mueller.de',b[1],'1,2 GB',tag('ok','ok'),btn('Wiederherstellen …','s',`data-dlg="restore" data-when="${b[0]}" aria-label="Backup vom ${b[0]} wiederherstellen"`)]).concat([['02.12.2026, 03:00','blog.bergmann.dev','täglich','–',tag('bad','fehlgeschlagen'),'<a class="btn s" href="#job">Protokoll</a>']]))}</div>`,
+
+sicherheit:()=>`${head('Sicherheit',btn('Jetzt prüfen'))}
+<div class="card"><h2>Bekannte Lücken in installierten Paketen</h2><p class="mut mb">Täglicher Abgleich mit Wordfence Intelligence. Letzte Prüfung: 04.12.2026, 04:00.</p>
+${table(['Paket','Site','Schwere','Behoben in',''],[['<b>Contact Form 7</b> 5.9.3','praxis-weber.de',tag('bad','hoch · CVSS 8.1'),'5.9.5',btn('Aktualisieren','s','aria-label="Contact Form 7 aktualisieren"')],['<b>Germanized</b> 3.18.2','test.hofladen-see.de',tag('warn','mittel · CVSS 5.3'),'3.18.4',btn('Aktualisieren','s','aria-label="Germanized aktualisieren"')]])}</div>
+<div class="card"><h2>Härtung (Standard, pro Vorlage änderbar)</h2>${hardening.map(h=>pk(h,tag('ok','aktiv'))).join('')}</div>
+<div class="card"><h2>Gesperrte IPs (fail2ban)</h2>${pk('185.220.101.7 · wp-login auf shop-mueller.de','<span class="mut">bis 04.12.2026, 17:40</span>')}${pk('45.95.147.230 · SSH','<span class="mut">bis 05.12.2026, 09:12</span>')}</div>`,
+
+einstellungen:()=>`${head('Einstellungen')}
+<form class="stackv narrow">
+<div class="card"><h2>Panel</h2>${field('admindom','Admin-Domain',`value="${ADMIN}" required`,`Adminer läuft auf db.${ADMIN}.`)}
+<div class="f"><label for="allow">IP-Allowlist (optional)</label><textarea id="allow" rows="2" placeholder="Eine IP oder ein Netz pro Zeile"></textarea><div class="mut">Leer = von überall erreichbar. Eine falsche Liste sperrt dich aus.</div></div>
+${field('acme','E-Mail für Let’s Encrypt','type="email" value="admin@bergmann.dev" required')}</div>
+<div class="card"><h2>Backups</h2><div class="cols">${field('btime','Uhrzeit','type="time" value="03:00"')}${field('kd','Tage','type="number" min="1" value="7"')}${field('kw','Wochen','type="number" min="0" value="4"')}${field('km','Monate','type="number" min="0" value="6"')}</div>
+${pk('Ziel (aus wpp.env)','<span class="mut">sftp: Storage Box, verschlüsselt</span>')}</div>
+<div class="card"><h2>Sites</h2>${field('mem','Standard-Speicherlimit je Site (MB)','type="number" min="128" step="64" value="512"')}</div>
+<div class="card"><h2>Konto</h2><div class="actions">${btn('Passwort ändern')}${btn('2FA neu einrichten')}</div></div>
+<div>${btn('Einstellungen speichern','p')}</div></form>`,
+
+login:sub=>sub==='2fa'?`<form class="card auth" id="otpf"><h1>Bestätigungscode</h1><p class="mut mb">6-stelliger Code aus deiner Authenticator-App.</p>${field('otp','Code','inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required')}<div class="actions"><button class="btn p" type="submit">Anmelden</button><a href="#login">Zurück</a></div><p class="mut mt">Entwurf: beliebige 6 Ziffern.</p></form>`
+:`<form class="card auth" id="loginf"><h1>panel.bergmann.dev</h1><p class="mut mb">Anmelden</p>${field('user','Benutzername','autocomplete="username" required')}${field('pass','Passwort','type="password" autocomplete="current-password" required')}<div class="actions"><button class="btn p" type="submit">Weiter</button><a href="#dashboard">Entwurf verlassen</a></div></form>
+<div class="auth stackv"><p class="mut">Mögliche Meldungen über dem Formular:</p>
+<p class="alert bad">Anmeldung fehlgeschlagen. Benutzername, Passwort oder Code ist falsch.</p>
+<p class="alert warn">Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.</p>
+<p class="alert inf">Deine Sitzung ist abgelaufen. Bitte melde dich neu an.</p></div>`,
+
+zustaende:()=>`${head('Zustände','','Muster für alle Ansichten')}
+<div class="card"><h2>Meldung nach dem Speichern</h2><p class="alert ok" role="status">Einstellungen gespeichert.</p></div>
+<div class="card empty"><h2>Noch keine Sites</h2><p>Lege deine erste WordPress-Site an.</p><a class="btn" href="#neu">Erste Site anlegen</a></div>
+<div class="card empty"><h2>Noch kein Staging</h2><p>Eine Kopie der Live-Site zum gefahrlosen Testen.</p>${btn('Staging anlegen')}</div>
+<div class="card"><h2>Laden</h2><p role="status"><span class="spin" aria-hidden="true"></span> Plugin-Liste wird gelesen …</p><div class="actions">${btn('Wird gespeichert …','','disabled')}</div></div>
+<div class="card"><h2>Eingabefehler</h2><label for="bad-dom">Domain</label><input id="bad-dom" value="kunde de" aria-invalid="true" aria-describedby="bad-dom-err"><p class="err" id="bad-dom-err">Bitte eine gültige Domain eingeben, z. B. kunde.de.</p></div>
+<div class="card"><h2>Fehler beim Hochladen und Prüfen</h2><p class="err">ZIP braucht genau einen Wurzelordner mit Plugin-Header oder style.css.</p><p class="err">Der Slug „wp-mail-smpt“ existiert bei wordpress.org nicht.</p></div>
+<div class="card"><h2>Verbindung verloren</h2><p class="alert warn">Protokoll kann nicht geladen werden. Die Aufgabe läuft weiter. ${btn('Erneut laden','s')}</p></div>
+<div class="card"><h2>Adminer</h2><p><span class="spin" aria-hidden="true"></span> Adminer startet …</p><p class="alert bad">Adminer konnte nicht gestartet werden. <a href="#job">Protokoll öffnen</a></p></div>
+<div class="card empty"><h2>404: Seite nicht gefunden</h2><a href="#dashboard">Zur Übersicht</a></div>
+<div class="card empty"><h2>500: Etwas ist schiefgelaufen</h2><p>Details stehen im Server-Protokoll.</p><a href="#dashboard">Zur Übersicht</a></div>`,
+
+monitoring:()=>`${head('Monitoring',tag('inf','Phase 2'))}
+<div class="kpis"><div class="card kpi"><b>99,98 %</b><span>Verfügbarkeit 30 Tage</span></div><div class="card kpi"><b>41 %</b><span>Speicher belegt (98 / 240 GB)</span></div><div class="card kpi"><b>2,1 GB</b><span>RAM frei</span></div><div class="card kpi"><b>01.12.</b><span>Letzter Restore-Test, ok</span></div></div>
+<div class="card"><h2>Checks</h2>${[['Erreichbarkeit aller Sites, jede Minute','ok','alle ok'],['Zertifikate länger als 14 Tage gültig','ok','alle ok'],['Speicherplatz unter 80 %','ok','41 %'],['Monatlicher Restore-Test eines Backups','ok','01.12.2026 bestanden'],['Redis-Objektcache','inf','2 Sites']].map(c=>pk(c[0],tag(c[1],c[2]))).join('')}</div>
+<div class="card"><h2>Benachrichtigungen</h2><div class="cols">${field('nmail','E-Mail','type="email" value="admin@bergmann.dev"')}${field('tg','Telegram-Bot','value="verbunden · @hostpanel_lars_bot"')}</div></div>
+<div class="card"><h2>Logs: shop-mueller.de (Zugriffe)</h2><ol class="log"><li>16:18:02 GET /produkt/honig-500g 200 84ms</li><li>16:18:05 POST /?wc-ajax=add_to_cart 200 112ms</li><li>16:18:11 POST /wp-login.php 200 Fehlversuch (fail2ban zählt)</li><li>16:18:20 GET /kasse 200 140ms</li></ol></div>`,
+
+cloudflare:()=>`${head('Cloudflare',tag('inf','Phase 2'))}
+<div class="card"><h2>Verbindung</h2><div class="cols">${field('cftoken','API-Token (Zone:DNS:Edit, Cache Purge)','value="•••••••••••• gespeichert, verschlüsselt"')}${select('fw','Firewall',['80/443 nur für Cloudflare-IPs öffnen','80/443 für alle offen'])}</div></div>
+<div class="card">${table(['Domain','DNS','Proxy','Zertifikat',''],[['shop-mueller.de','A → 49.12.88.17','an','DNS-Challenge, Wildcard'],['praxis-weber.de','A → 49.12.88.17','nur DNS','eigenes'],['blog.bergmann.dev','A → 49.12.88.17','an','DNS-Challenge']].map(r=>[`<b>${r[0]}</b>`,r[1],r[2],r[3],btn('Cache leeren','s')]))}<p class="mut mt">Neue Sites: A-Record wird automatisch gesetzt. Nach Updates und Live-Schalten wird der Cache geleert.</p></div>`,
+
+architektur:()=>`<h1>So hängt alles zusammen</h1>
+<div class="arch">
+<div class="arrow">Internet · Ports 80 / 443</div>
+<div class="row"><div class="box"><b>Cloudflare (optional, Phase 2)</b><small>DNS automatisch, Proxy und Cache. Server sieht trotzdem die echte Besucher-IP.</small></div></div>
+<div class="arrow">↓</div>
+<div class="row"><div class="box a"><b>Caddy</b><small>HTTPS per Let's Encrypt oder eigenem Zertifikat. Leitet jede Domain an ihre Site weiter, db.${ADMIN} an Adminer, blockt xmlrpc.php, setzt Sicherheits-Header.</small></div></div>
+<div class="arrow">↓ nur über localhost</div>
+<div class="zone"><span class="mut">Ubuntu-Server · UFW: nur 22, 80, 443 · SSH nur mit Schlüssel · fail2ban (SSH und wp-login)</span>
+<div class="row mb">
+ <div class="box a"><b>Panel</b><small>Ein Go-Programm, nur auf 127.0.0.1. Login mit 2FA. Steuert Docker, Caddy und WP-CLI.</small></div>
+ <div class="box"><b>SQLite</b><small>Sites, Vorlagen, Pakete, Zertifikate, Aufgaben. Passwörter verschlüsselt.</small></div>
+ <div class="box"><b>Adminer (bei Bedarf)</b><small>Eigene Subdomain db.${ADMIN}, nur mit Panel-Anmeldung, stoppt nach 30 Min.</small></div>
+ <div class="box"><b>MariaDB</b><small>Ein Container, von außen nicht erreichbar. Pro Site eigene Datenbank und eigener Benutzer.</small></div>
+</div>
+<div class="sitez">${['shop-mueller.de','staging.shop-mueller.de','praxis-weber.de'].map(d=>`<div class="zone"><span class="mut">eigenes Docker-Netz</span><div class="box"><b>${d}</b><small>WordPress-Container mit WP-CLI, eigenes Volume, Speicherlimit</small></div></div>`).join('')}</div>
+</div>
+<div class="arrow">↓ nachts verschlüsselt</div>
+<div class="row"><div class="box"><b>Hetzner Storage Box</b><small>restic-Backups: Dateien und DB-Dump je Site. Vor jedem Update zusätzlich ein Backup.</small></div></div>
+</div>`
+};
+
+const acts=(n,active)=>(active?btn('Deaktivieren','s',`aria-label="${n} deaktivieren"`):btn('Aktivieren','s',`aria-label="${n} aktivieren"`)+btn('Löschen','s danger',`aria-label="${n} löschen"`));
+const tabs=[
+['plugins','Plugins',()=>`<div class="card"><div class="top mb"><h2>Plugins</h2><div class="actions">${btn('Aus Bibliothek installieren','s')}${btn('Alle 3 aktualisieren','s p')}</div></div>
+${table(['Plugin','Version','Status',''],[['WooCommerce','9.4.1','9.5.0',1],['Germanized','3.18.2','3.18.4',1],['WP Mail SMTP','4.2.0','',1],['shop-anpassungen','1.4.1','1.4.2',1],['Yoast SEO','24.0','',0]].map(p=>[`<b>${p[0]}</b>`,p[1]+(p[2]?` → <b>${p[2]}</b>`:''),p[3]?tag('ok','aktiv'):tag('inf','inaktiv'),(p[2]?btn('Aktualisieren','s',`aria-label="${p[0]} aktualisieren"`):'')+acts(p[0],p[3])]))}<p class="mut mt">Vor jedem Update läuft automatisch ein Backup.</p></div>`],
+['benutzer','Benutzer',()=>`<div class="card"><h2>WordPress-Benutzer</h2>
+${table(['Login','E-Mail','Rolle',''],[['admin-sm','info@shop-mueller.de','Administrator'],['k.mueller','k.mueller@shop-mueller.de','Shop-Manager'],['redaktion','redaktion@shop-mueller.de','Redakteur']].map(u=>[`<b>${u[0]}</b>`,u[1],u[2],more(u[0],btn('Passwort neu setzen …','s','data-dlg="pwreset" data-user="'+u[0]+'"')+btn('Rolle ändern …','s','data-dlg="role" data-user="'+u[0]+'"')+(u[2]==='Administrator'?'<span class="mut">Letzter Administrator: nicht löschbar</span>':btn('Löschen …','s danger','data-dlg="userdel" data-user="'+u[0]+'"')))]))}</div>
+<form class="card narrow" id="userf"><h2>Benutzer anlegen</h2>${field('ulogin','Login','required autocomplete="off" spellcheck="false"')}${field('umail','E-Mail','type="email" required autocomplete="off"')}${select('urole','Rolle',['Redakteur','Autor','Mitarbeiter','Abonnent','Shop-Manager','Kunde','Administrator'])}
+${totp()}<button class="btn p" type="submit">Anlegen</button><p class="mut mt">Das Passwort wird erzeugt und einmalig angezeigt.</p></form><div id="upw" hidden>${password()}</div>`],
+['themes','Themes',()=>`<div class="card"><h2>Themes</h2>${table(['Theme','Version','Status',''],[['<b>Storefront</b>','4.6.0',tag('ok','aktiv'),''],['<b>Twenty Twenty-Five</b>','1.2 → <b>1.3</b>',tag('inf','inaktiv'),btn('Aktualisieren','s')+acts('Twenty Twenty-Five',0)]])}</div>`],
+['kern','Kern & Ressourcen',()=>`<div class="card"><h2>WordPress-Kern</h2>${pk('Installiert: WordPress 6.9 · Beispiel: 6.9.1 verfügbar',btn('Kern aktualisieren','s'))}${check('Sicherheits-Updates (Minor) automatisch einspielen',1)}</div>
+<form class="card narrow"><h2>Ressourcen</h2>${field('smem','Speicherlimit (MB)','type="number" min="128" step="64" value="512"')}${btn('Speichern')}</form>`],
+['staging','Staging',()=>`<div class="card"><h2>Staging: staging.shop-mueller.de</h2><p class="mut mb">Zuletzt geklont: 01.12.2026, 09:45 · Suchmaschinen gesperrt</p>
+<div class="actions">${btn('Live → Staging klonen')}${btn('Staging → Live schalten …','danger','data-dlg="push"')}</div>
+<p class="alert warn mt">Shop-Hinweis: Live schalten überschreibt Bestellungen seit dem letzten Klonen. Vorher wird ein Backup gemacht.</p></div>
+<div class="card"><h2>Passwortschutz (Basic Auth)</h2>${pk('Status',tag('ok','aktiv'))}${pk('Benutzer','<b>staging</b>')}${pk('Passwort',btn('Neu erzeugen','s','aria-label="Staging-Passwort neu erzeugen"'))}<p class="mut mt">Ein neues Passwort wird einmalig angezeigt.</p></div>`],
+['backups','Backups',()=>`<div class="card"><h2>Backups dieser Site</h2>${table(['Zeitpunkt','Art','Größe',''],[['04.12.2026, 03:00','täglich'],['03.12.2026, 11:20','vor Update'],['03.12.2026, 03:00','täglich']].map(b=>[b[0],b[1],'1,2 GB',btn('Wiederherstellen …','s',`data-dlg="restore" data-when="${b[0]}"`)]))}</div>`],
+['domain','Domain & SSL',()=>`<div class="card"><h2>Domain und Zertifikat</h2>${pk('shop-mueller.de',tag('ok',"Let's Encrypt"))}${pk('www.shop-mueller.de',tag('inf','leitet weiter'))}<div class="mt"><a class="btn" href="#ssl">Eigenes Zertifikat verwenden</a></div></div>`],
+['datenbank','Datenbank',()=>`<div class="card"><h2>Datenbank</h2>${pk('Name','<b>wp_shop_mueller</b>')}${pk('Benutzer','<b>u_shop_mueller</b>')}${pk('Größe','<b>214 MB · 63 Tabellen</b>')}
+<div class="actions mt">${btn('In Adminer öffnen','p')}${btn('SQL-Dump herunterladen …','','data-dlg="dump"')}</div>
+<p class="mut mt">Adminer öffnet sich auf db.${ADMIN}. Er startet nur auf Klick, verlangt die Panel-Anmeldung, verbindet direkt mit dieser Datenbank und stoppt nach 30 Minuten ohne Nutzung.</p></div>`]
+];
+
+/* confirmation dialogs; the server must re-check the typed domain */
+const D={
+del:()=>({t:'Site löschen',txt:'<b>shop-mueller.de</b> und <b>staging.shop-mueller.de</b> werden entfernt: Container, Volumes, Netze, Datenbanken, DB-Benutzer und Routen. Backups bleiben 30 Tage. Schlägt das letzte Backup fehl, wird nicht gelöscht.',extra:check('Vorher ein letztes Backup erstellen',1),type:'shop-mueller.de',ok:'Endgültig löschen'}),
+restore:b=>({t:'Backup wiederherstellen',txt:`<b>shop-mueller.de</b> wird auf den Stand vom <b>${b.dataset.when}</b> zurückgesetzt. Die Site ist kurz offline. Spätere Änderungen und Bestellungen gehen verloren. Vorher wird der jetzige Stand gesichert; schlägt die Wiederherstellung fehl, wird er zurückgespielt.`,extra:'',type:'shop-mueller.de',ok:'Wiederherstellen'}),
+push:()=>({t:'Staging live schalten',txt:'<b>staging.shop-mueller.de</b> überschreibt <b>shop-mueller.de</b>. Vorher wird ein Backup der Live-Site erstellt.',extra:'<p class="alert warn mb">WooCommerce: Bestellungen seit dem Klonen am 01.12.2026, 09:45 werden überschrieben.</p>',type:'shop-mueller.de',ok:'Live schalten'}),
+update:()=>({t:'Updates einspielen',txt:'WooCommerce 9.5.0, Germanized 3.18.4 und Contact Form 7 5.9.5 auf 3 Sites. Je Site vorher ein Backup, danach ein Prüfaufruf.',ok:'Aktualisieren',plain:1,noCode:1}),
+dump:()=>({t:'SQL-Dump herunterladen',txt:'Der Dump enthält alle Daten der Site, auch Kundendaten.',ok:'Herunterladen',plain:1}),
+pwreset:b=>({t:'Passwort neu setzen',txt:`Für <b>${b.dataset.user}</b> wird ein neues Passwort erzeugt und einmalig angezeigt.`,ok:'Passwort setzen',plain:1}),
+role:b=>({t:'Rolle ändern',txt:`Neue Rolle für <b>${b.dataset.user}</b>.`,extra:select('newrole','Rolle',['Redakteur','Autor','Shop-Manager','Administrator']),ok:'Speichern',plain:1}),
+userdel:b=>({t:'Benutzer löschen',txt:`<b>${b.dataset.user}</b> wird gelöscht.`,extra:select('reassign','Inhalte übertragen an',['admin-sm']),ok:'Benutzer löschen'})
+};
+function openDialog(b){
+ const c=D[b.dataset.dlg](b);
+ dlg.innerHTML=`<form id="dlgf"><h2 id="dlg-title">${c.t}</h2><p>${c.txt}</p>${c.extra||''}<div class="mt">${c.type?field('confirm',`Zur Bestätigung „${c.type}“ eintippen`,'autocomplete="off" spellcheck="false"'):''}${c.noCode?'':totp()}</div><div class="actions mt">${btn('Abbrechen','','data-close autofocus')}<button class="btn ${c.plain?'p':'danger'}" type="submit" ${c.type?'disabled':''}>${c.ok}</button></div></form>`;
+ if(c.type)$('#confirm',dlg).oninput=e=>$('[type=submit]',dlg).disabled=e.target.value.trim()!==c.type;
+ $('[data-close]',dlg).onclick=()=>dlg.close();
+ $('#dlgf').onsubmit=e=>{e.preventDefault();dlg.close();if(['del','restore','push','update'].includes(b.dataset.dlg))location.hash='job';if(b.dataset.dlg==='pwreset')showUserPassword()};
+ dlg.showModal();
+}
+
+let timer=null;
+const showUserPassword=()=>{const p=$('#upw');if(p){p.hidden=false;p.scrollIntoView({block:'nearest'})}};
+function run(list,lines,done){
+ list.hidden=false;list.innerHTML='';let i=0;clearInterval(timer);
+ timer=setInterval(()=>{if(i<lines.length)list.insertAdjacentHTML('beforeend',logLine('d','✓',lines[i++]));else{clearInterval(timer);done&&done()}},350);
+}
+function prev(){const t=tpls[+$('#tpl').value];$('#tplprev').innerHTML=(t.p.length?t.p.map(p=>pk(p)).join(''):'<p class="mut">Keine Zusatzpakete.</p>')+`<p class="mut mt">${t.o}</p>`}
+
+function show(first){
+ const [k,sub]=(location.hash||'#dashboard').slice(1).split('/');const key=V[k]?k:'dashboard';
+ clearInterval(timer);if(dlg.open)dlg.close();
+ v.innerHTML=V[key](sub);
+ /* draft: forms have no backend */
+ v.querySelectorAll('form').forEach(f=>f.onsubmit=e=>e.preventDefault());
+ v.querySelectorAll('button.btn:not([type=submit])').forEach(b=>b.type='button');
+ $('#app').classList.toggle('bare',key==='login');
+ const nav={site:'sites',job:'jobs',paket:'pakete'}[key]||key;
+ document.querySelectorAll('.menu a[data-v]').forEach(a=>a.dataset.v===nav?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ $('#menu').classList.remove('open');$('#menubtn').setAttribute('aria-expanded','false');
+ if(key==='login'){const lf=$('#loginf'),of=$('#otpf');if(lf)lf.onsubmit=e=>{e.preventDefault();location.hash='login/2fa'};if(of)of.onsubmit=e=>{e.preventDefault();location.hash='dashboard'}}
+ if(key==='ssl')$('#req').onclick=()=>{const l=$('#lelog');l.hidden=false;l.innerHTML=logLine('d','✓','DNS geprüft: test.hofladen-see.de')+logLine('x','✗','Fehler: A-Record zeigt auf 85.13.140.2, erwartet 49.12.88.17')};
+ if(key==='site'&&$('#userf'))$('#userf').onsubmit=e=>{e.preventDefault();showUserPassword()};
+ if(key==='neu'){prev();$('#tpl').onchange=prev;$('#nf').onsubmit=e=>{e.preventDefault();const b=$('#create');b.disabled=true;b.textContent='Wird angelegt …';$('#pw').hidden=true;run($('#log'),steps,()=>{b.disabled=false;b.textContent='Site anlegen';$('#pw').hidden=false})}}
+ if(!first){v.focus({preventScroll:true});scrollTo(0,0)}
+}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-dlg],[data-go],[data-scroll],[data-copy]');if(!b)return;
+ if(b.dataset.dlg)openDialog(b);
+ else if(b.dataset.go)location.hash=b.dataset.go;
+ else if(b.dataset.scroll){const t=document.getElementById(b.dataset.scroll);t.scrollIntoView();t.focus({preventScroll:true})}
+ else{const s=b.closest('.card').querySelector('[role=status]');navigator.clipboard?.writeText(b.previousElementSibling.textContent).then(()=>s.textContent='Kopiert.',()=>s.textContent='Kopieren nicht möglich, bitte markieren.')}
+});
+$('#skip').onclick=e=>{e.preventDefault();v.focus()};
+$('#menubtn').onclick=e=>{const o=$('#menu').classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',o)};
+addEventListener('hashchange',()=>show());show(true);
+}
+</script>
+
+</body></html>
