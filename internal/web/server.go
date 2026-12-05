@@ -16,6 +16,7 @@ import (
 
 	"github.com/meckpomboy/wp-plattform/internal/auth"
 	"github.com/meckpomboy/wp-plattform/internal/config"
+	"github.com/meckpomboy/wp-plattform/internal/jobs"
 )
 
 //go:embed templates/*.html
@@ -48,6 +49,8 @@ var nav = []NavItem{
 type page struct {
 	Title, Path, User, CSRF, Error string
 	Nav                            []NavItem
+	Jobs                           []jobView
+	Job                            *jobView
 }
 
 type ctxKey struct{}
@@ -56,14 +59,15 @@ type ctxKey struct{}
 type Server struct {
 	cfg   config.Config
 	auth  *auth.Service
+	jobs  *jobs.Queue
 	pages map[string]*template.Template
 }
 
 // New parses the templates and returns the server.
-func New(cfg config.Config, a *auth.Service) (*Server, error) {
-	s := &Server{cfg: cfg, auth: a, pages: map[string]*template.Template{}}
-	for _, name := range []string{"login", "otp", "dashboard", "placeholder", "error"} {
-		t, err := template.ParseFS(templateFS, "templates/layout.html", "templates/"+name+".html")
+func New(cfg config.Config, a *auth.Service, q *jobs.Queue) (*Server, error) {
+	s := &Server{cfg: cfg, auth: a, jobs: q, pages: map[string]*template.Template{}}
+	for _, name := range []string{"login", "otp", "dashboard", "placeholder", "error", "jobs", "job"} {
+		t, err := template.ParseFS(templateFS, "templates/layout.html", "templates/jobtable.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
 		}
@@ -85,10 +89,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /login/2fa", s.otpForm)
 	mux.HandleFunc("POST /login/2fa", s.otp)
 	mux.HandleFunc("POST /logout", s.logout)
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		s.render(w, r, http.StatusOK, "dashboard", page{Title: "Übersicht"})
-	})
+	mux.HandleFunc("GET /{$}", s.dashboard)
+	mux.HandleFunc("GET /jobs", s.jobList)
+	mux.HandleFunc("GET /jobs/{id}", s.jobDetail)
+	mux.HandleFunc("GET /jobs/{id}/log", s.jobLog)
+	mux.HandleFunc("POST /jobs/maintenance", s.startMaintenance)
 	for _, item := range nav[1:] {
+		if item.Path == "/jobs" {
+			continue
+		}
 		mux.HandleFunc("GET "+item.Path, func(w http.ResponseWriter, r *http.Request) {
 			s.render(w, r, http.StatusOK, "placeholder", page{Title: item.Title})
 		})
@@ -273,6 +282,9 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		p.CSRF = sess.CSRF
 		if sess.MFADone {
 			p.User, p.Nav, p.Path = sess.Username, nav, r.URL.Path
+			if strings.HasPrefix(p.Path, "/jobs/") {
+				p.Path = "/jobs"
+			}
 		}
 	}
 	var buf bytes.Buffer

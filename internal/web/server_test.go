@@ -14,6 +14,7 @@ import (
 	"github.com/meckpomboy/wp-plattform/internal/auth"
 	"github.com/meckpomboy/wp-plattform/internal/config"
 	"github.com/meckpomboy/wp-plattform/internal/crypto"
+	"github.com/meckpomboy/wp-plattform/internal/jobs"
 	"github.com/meckpomboy/wp-plattform/internal/store"
 	"github.com/pquerna/otp/totp"
 )
@@ -27,6 +28,7 @@ type env struct {
 	t       *testing.T
 	handler http.Handler
 	svc     *auth.Service
+	queue   *jobs.Queue
 	secret  string
 	now     time.Time
 	cookie  *http.Cookie
@@ -51,7 +53,9 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e.secret = key.Secret()
-	app, err := New(config.Config{Origin: origin}, e.svc)
+	e.queue = jobs.New(st)
+	e.queue.Register(MaintenanceJob, "Panel-Wartung", func(context.Context, *jobs.Run) error { return nil })
+	app, err := New(config.Config{Origin: origin}, e.svc, e.queue)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,6 +193,29 @@ func TestSessionExpiry(t *testing.T) {
 			}
 			t.Fatal("session did not expire")
 		})
+	}
+}
+
+func TestJobPages(t *testing.T) {
+	e := newEnv(t)
+	e.expect(e.do("GET", "/jobs/1/log", "", nil), 303, "/login")
+	e.expect(e.do("POST", "/jobs/maintenance", origin, nil), 303, "/login")
+	e.passwordStep()
+	e.expect(e.do("POST", "/login/2fa", origin, url.Values{"csrf": {e.csrf("/login/2fa")}, "code": {e.code()}}), 303, "/")
+	e.expect(e.do("POST", "/jobs/maintenance", origin, nil), 403, "")
+	form := url.Values{"csrf": {e.csrf("/jobs")}}
+	e.expect(e.do("POST", "/jobs/maintenance", origin, form), 303, "/jobs/1")
+	e.expect(e.do("POST", "/jobs/maintenance", origin, form), 303, "/jobs") // no duplicate
+	if body := e.do("GET", "/jobs/1", "", nil).Body.String(); !strings.Contains(body, "Wartet") {
+		t.Fatal("queued state missing")
+	}
+	w := e.do("GET", "/jobs/1/log", "", nil)
+	e.expect(w, 200, "")
+	if w.Header().Get("X-Job-Status") != jobs.Queued {
+		t.Fatal("status header missing")
+	}
+	for _, path := range []string{"/jobs/99", "/jobs/abc", "/jobs/99/log"} {
+		e.expect(e.do("GET", path, "", nil), 404, "")
 	}
 }
 

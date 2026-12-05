@@ -1,0 +1,11 @@
+{{define "content"}}
+<div class="actions">
+  <h1>Aufgaben</h1>
+  <form method="post" action="/jobs/maintenance">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="btn">Panel-Wartung starten</button>
+  </form>
+</div>
+<p class="mut">Ein Worker arbeitet die Aufgaben nacheinander ab.</p>
+<section>{{template "jobtable" .Jobs}}</section>
+{{end}}

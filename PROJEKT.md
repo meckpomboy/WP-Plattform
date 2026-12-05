@@ -177,6 +177,7 @@ Migrationen liegen als nummerierte SQL-Dateien im Code (`embed`) und werden beim
 - Ein einzelner Worker arbeitet die Jobs nacheinander ab. Das ist einfach und vermeidet Konflikte.
 - Jeder Schritt hat ein Timeout und schreibt eine Logzeile (`✓ Schritt` / `✗ Fehler: …`). Die UI fragt `/jobs/{id}/log` alle 1–2 Sekunden ab.
 - Beim Start werden verwaiste `running`-Jobs auf `failed` gesetzt.
+- Der Scheduler merkt sich den letzten Lauf in `settings`. Ein während des Stillstands verpasster Lauf wird einmal nachgeholt. Täglich um 02:30 läuft die „Panel-Wartung“ (abgelaufene Sitzungen und alte Anmeldeversuche entfernen); sie lässt sich auch auf der Seite „Aufgaben“ starten.
 - Bei einem Fehler rollt der Job zurück, soweit das sinnvoll ist (Regel für das Anlegen siehe 7.3).
 - Schlägt ein Backup vor Update, Live-Schalten oder Löschen fehl, bricht die Aktion ab.
 - WP-Cron läuft **außerhalb** der Queue, mit eigenem Timeout, pro Site nie parallel; er pausiert bei Restore, Update und Live-Schalten. Auf Staging läuft kein Cron.

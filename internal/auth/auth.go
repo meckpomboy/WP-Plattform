@@ -316,6 +316,17 @@ func (s *Service) Logout(ctx context.Context, sess Session) error {
 	return err
 }
 
+// Prune removes expired sessions and old login attempts.
+func (s *Service) Prune(ctx context.Context) error {
+	now := s.Now()
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE created_at < ? OR last_seen < ?",
+		now.Add(-SessionMaxAge).Unix(), now.Add(-idleTimeout).Unix()); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "DELETE FROM login_attempts WHERE ts < ?", now.Add(-failureWindow-blockTime).Unix())
+	return err
+}
+
 // audit is best effort: a failed log entry must not change the login result.
 func (s *Service) audit(ctx context.Context, userID int64, action, target, ip string) {
 	_, _ = s.db.ExecContext(ctx, "INSERT INTO audit_log (user_id, action, target, ip, ts) VALUES (?, ?, ?, ?, ?)",

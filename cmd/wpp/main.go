@@ -13,12 +13,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/meckpomboy/wp-plattform/internal/auth"
 	"github.com/meckpomboy/wp-plattform/internal/config"
 	"github.com/meckpomboy/wp-plattform/internal/crypto"
+	"github.com/meckpomboy/wp-plattform/internal/jobs"
 	"github.com/meckpomboy/wp-plattform/internal/store"
 	"github.com/meckpomboy/wp-plattform/internal/web"
 	"golang.org/x/term"
@@ -58,7 +60,7 @@ func run(args []string) error {
 
 	switch args[0] {
 	case "serve":
-		return serve(cfg, auth.New(st, box))
+		return serve(cfg, st, auth.New(st, box))
 	case "user":
 		return addUser(auth.New(st, box), args[2])
 	default:
@@ -96,8 +98,18 @@ func open(cfg config.Config) (*store.Store, *crypto.Box, error) {
 	return st, box, nil
 }
 
-func serve(cfg config.Config, a *auth.Service) error {
-	app, err := web.New(cfg, a)
+// newQueue registers all job kinds and the daily plan.
+func newQueue(st *store.Store, a *auth.Service) (*jobs.Queue, []jobs.Daily) {
+	q := jobs.New(st)
+	q.Register(web.MaintenanceJob, "Panel-Wartung", func(ctx context.Context, r *jobs.Run) error {
+		return r.Step(ctx, "Abgelaufene Sitzungen und alte Anmeldeversuche entfernen", time.Minute, a.Prune)
+	})
+	return q, []jobs.Daily{{Kind: web.MaintenanceJob, Hour: 2, Minute: 30}}
+}
+
+func serve(cfg config.Config, st *store.Store, a *auth.Service) error {
+	queue, plan := newQueue(st, a)
+	app, err := web.New(cfg, a, queue)
 	if err != nil {
 		return err
 	}
@@ -112,8 +124,18 @@ func serve(cfg config.Config, a *auth.Service) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err := queue.Recover(ctx); err != nil {
+		return err
+	}
+	// Cancel and wait for the background work before the database is closed.
+	background, cancelBackground := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer cancelBackground()
 	done := make(chan error, 1)
 	go func() { done <- srv.ListenAndServe() }()
+	wg.Go(func() { queue.Work(background) })
+	wg.Go(func() { queue.Schedule(background, plan) })
 	log.Printf("listening on http://%s (origin %s)", config.Listen, cfg.Origin)
 
 	select {

@@ -1,0 +1,10 @@
+{{define "content"}}
+<div class="actions"><h1>{{.Title}}: {{.Job.Title}}</h1><a href="/jobs">Alle Aufgaben</a></div>
+<p><span class="tag {{.Job.Class}}">{{.Job.State}}</span> · <span class="mut">angelegt {{.Job.Started}}{{if .Job.Ahead}} · {{.Job.Ahead}} Aufgabe(n) davor{{end}}</span></p>
+<section>
+  <h2>Protokoll</h2>
+  <p class="alert bad" id="joberror" role="alert" hidden>Protokoll kann nicht geladen werden. Bitte die Seite neu laden.</p>
+  <pre class="log" id="joblog" role="log" data-url="/jobs/{{.Job.ID}}/log"{{if .Job.Live}} data-live="{{.Job.Status}}"{{end}}>{{.Job.Log}}</pre>
+  {{if .Job.Live}}<noscript><p class="mut">Ohne JavaScript bitte die Seite neu laden.</p></noscript>{{end}}
+</section>
+{{end}}
